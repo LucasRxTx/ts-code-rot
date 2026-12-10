@@ -7,7 +7,7 @@ import { moduleEdges, moduleResolver, type ModuleEdgeIndex } from './graph.ts';
 import { redundancy, type DuplicateIndex } from './metrics/redundancy.ts';
 import { crossModuleEdges, cyclesOf, modularity, propagationCost } from './metrics/structure.ts';
 
-/** Metric names and order match codehealth.py so CSV/JSON outputs share a schema. */
+/** Metric names and order are shared by the gate JSON and the history CSV. */
 export interface SnapshotMetrics {
   units: number;
   edges: number;

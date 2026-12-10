@@ -9,7 +9,7 @@ Two gates for TypeScript/JavaScript codebases, built to give LLM-written code a 
 
 They complement each other: `code-rot` catches local mess, `ts-codehealth` catches structural drift, and neither one's checks can be met by gaming the other's. Both exit 0 on pass, 1 when the code fails a check, and 2 when the tool itself errors.
 
-> **Local only.** The package is `"private": true` and `prepublishOnly` refuses to publish. Install it from this folder or from a tarball (see below).
+> **Not on npm.** The package is `"private": true` and `prepublishOnly` refuses to publish. Install it from a clone or from a tarball (see below).
 
 # code-rot
 
@@ -46,21 +46,24 @@ Each finding is worth points: error = 10, warning = 3, info = 1, multiplied by t
 
 A run **fails** (exit code 1) when any new finding is at or above `failOn` (default `error`) or when health is below `minScore` (default 0, which turns the score check off). Exit code 2 means a usage or config error.
 
-## Install (local)
+## Install
+
+Not on npm yet. Clone and build:
 
 ```bash
-cd ~/src/ts-code-rot && npm install && npm run build
+git clone https://github.com/LucasRxTx/ts-code-rot.git
+cd ts-code-rot && npm install && npm run build
 ```
 
 Then, in the project you want to check, pick one:
 
 ```bash
-npm install --save-dev ~/src/ts-code-rot
+npm install --save-dev ../ts-code-rot
 ```
 
 ```bash
-cd ~/src/ts-code-rot && npm run pack:local   # produces ts-code-rot-0.1.0.tgz
-cd ~/my-app && npm install --save-dev ~/src/ts-code-rot/ts-code-rot-0.1.0.tgz
+(cd ../ts-code-rot && npm run pack:local)   # produces ts-code-rot-0.1.0.tgz
+npm install --save-dev ../ts-code-rot/ts-code-rot-0.1.0.tgz
 ```
 
 Installing from the folder creates a symlink, so a rebuild (`npm run build`) shows up right away. Installing from the tarball gives you a fixed snapshot. Requires Node ≥ 22.18.
@@ -194,14 +197,15 @@ Without rule ids, a suppression covers every rule.
 
 # ts-codehealth
 
-This implements the "TypeScript Code-Health Gate" handoff spec. It measures the structural health of a codebase at any git revision and gates changes against a ratchet. Its metric names, CLI shape and JSON findings match the Python prototype `codehealth.py`.
+Measures the structural health of a codebase at any git revision, straight from git objects (no checkout), and gates changes against a ratchet: head may not be worse than base.
 
 ```text
 ts-codehealth history <repo> [--every 10] [--out health.csv] [--plot health.svg]
                              [--semantic] [--exclude ...] [--depth 1] [--config path]
 ts-codehealth gate <repo> --base <rev> [--head WORKTREE|<rev>] [--json | --llm]
                           [--no-semantic] [--tol-pc 0.01] [--tol-dup 0.005]
-                          [--tol-q 0.02] [--tol-mdl 0.05] [--max-dups 10] [--strict-resolution]
+                          [--tol-q 0.02] [--tol-mdl 0.05] [--max-dups 10]
+                          [--min-units 10] [--require-tests] [--strict-resolution]
 ```
 
 It reads every revision straight from git (`ls-tree` plus one `cat-file --batch` per snapshot) into an in-memory compiler host and never checks anything out. Module resolution uses that revision's own `tsconfig` files, including `paths` aliases, project references and workspace packages. `--head WORKTREE` (the default) reads uncommitted and untracked files, so an agent can gate a change before committing it.
@@ -302,23 +306,24 @@ npx ts-codehealth history . --every 10 --out health.csv --plot health.svg
 ### Performance
 
 Measured on a laptop:
-- On a synthetic 2,000-file repo, gating two snapshots takes about 7s in either mode (the spec's target is under 10s per snapshot).
+- On a synthetic 2,000-file repo, gating two snapshots takes about 7s in either mode (the target is under 10s per snapshot).
 - On a real 511-file repo, `history` with 5 samples takes about 4s.
 
 Files that don't change between history samples are cached (by blob, and by parsed `SourceFile`).
 
-### Where this deviates from the spec
+### Design choices
 
-- **Node ≥ 22.18**, not 20: Node 20 is end-of-life. The CLI uses `node:util` `parseArgs` instead of an argument-parser dependency, so the only runtime dependency is `typescript@~6.0.3`.
+- **Node ≥ 22.18.** The CLI uses `node:util` `parseArgs` instead of an argument-parser dependency, so the only runtime dependency is `typescript@~6.0.3`.
 - **`export type { … } from`** counts as a `type` edge rather than `reexport`, because it's erased at runtime.
 - **`--exclude` and config excludes add to the defaults** instead of replacing them, and they match at any depth (`dist/**` also covers `packages/x/dist/**`).
 - **Workspace packages whose `main` points at build output** (`dist/…`, which isn't in git) fall back to `<pkg>/src/<subpath>`.
 - **Semantic mode** passes every unit as a root with `noResolve`. That's faster, and it avoids TypeScript's recursive loader overflowing the stack on very large cycles. If the checker fails anyway, the gate keeps the syntactic edges and warns on stderr.
-- **Extensions:** `--llm`, `--strict-resolution` (exit 2 if more than 2% of relative or aliased imports fail to resolve; the acceptance tests use it), plus `passed` and `diagnostics` in `--json`.
-- **Test counting** also skips `test.describe` and hooks (`test.beforeEach`, …), not only `skip` and `todo`, and only counts cases that reference production code, so `tests` can be lower than your test runner's count.
-- **Tests are left out of the structure metrics by default** (`excludeTestsFromStructure: true`): propagation cost, cycles, modularity, cross-module edges, new module dependencies and `forbid` rules look only at production code. Tests import across modules by design, so counting them made a repo's first test in `test/` a modularity regression. Duplication, MDL and test counts still include tests. Set it to `false` to get the spec's behaviour; propagation cost is then lower, because test files dilute it.
-- **Undefined metrics are `null`** (empty CSV cells) where the spec's schema always has a number: `mdl_per_test` with no tests, `modularity_q` with one module. Small repos and missing tests produce `not checked` notes rather than findings, and removing every test is a new fail.
-- **Open questions from the spec** are left as written: semantic edges are *added* to barrel edges, the window is 60 tokens, and there's no `layers` shorthand yet.
+- **`--strict-resolution`** exits 2 if more than 2% of relative or aliased imports fail to resolve, so a misconfigured run can't pass on a graph with missing edges.
+- **Test counting** skips `skip`, `todo`, `describe` and hooks (`test.beforeEach`, …), and only counts cases that reference production code, so `tests` can be lower than your test runner's count.
+- **Tests are left out of the structure metrics by default** (`excludeTestsFromStructure: true`): tests import across modules by design, so counting them made a repo's first test in `test/` a modularity regression. Set it to `false` to include them; propagation cost is then lower, because test files dilute it.
+- **Undefined metrics are `null`** (empty CSV cells): `mdl_per_test` with no tests, `modularity_q` with one module.
+
+Not done yet: semantic edges are *added* to barrel edges rather than replacing them, the duplication window is fixed at 60 tokens, and there's no `layers` shorthand for `forbid`.
 
 ## Development
 
@@ -330,4 +335,4 @@ npm run build      # emit dist/
 
 TypeScript is pinned to `~6.0.3` on purpose: TypeScript 7 (the native Go port) doesn't ship the classic JS compiler API. Everything that touches the compiler in `ts-codehealth` sits behind the `Frontend` interface (`src/codehealth/frontend/`), so a future TS 7 frontend is a single new implementation.
 
-The tests include the spec's 14 acceptance scenarios (`test/codehealth.test.ts`), which build scripted git repos in temp directories, plus metric unit tests on hand-built graphs.
+The tests include 14 end-to-end gate scenarios (`test/codehealth.test.ts`), which build scripted git repos in temp directories, plus metric unit tests on hand-built graphs.

@@ -6,7 +6,7 @@ import { isSourcePath, takeSnapshot, type SnapshotContext, type SnapshotMetrics 
 
 export type HistoryRow = { commit: string; date: string; n_commits: number } & SnapshotMetrics & ChangeMetrics;
 
-/** CSV columns, in the order codehealth.py writes them. */
+/** CSV columns, in a fixed order so files from different runs line up. */
 export const HISTORY_COLUMNS = [
   'commit',
   'date',

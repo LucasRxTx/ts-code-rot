@@ -23,7 +23,7 @@ function prefixRegex(prefix: string): RegExp {
   return new RegExp(`^${body}`);
 }
 
-/** Returns `mod(u)`, following the spec's precedence: explicit map, workspace package, prefix + depth. */
+/** Returns `mod(u)`, by precedence: explicit map, workspace package, prefix + depth. */
 export function moduleResolver(rules: ModuleRules): (file: string) => string {
   const explicit = Object.entries(rules.modules ?? {});
   const packages = [...rules.packages].sort((a, b) => b.dir.length - a.dir.length);
