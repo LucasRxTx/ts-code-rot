@@ -3,10 +3,13 @@ import { HISTORY_COLUMNS, type HistoryRow } from './history.ts';
 import type { Snapshot, SnapshotMetrics } from './snapshot.ts';
 
 const round = (v: number): number => Math.round(v * 1e6) / 1e6;
+const roundOrNull = (v: number | null): number | null => (v === null ? null : round(v));
 
 // ---------------------------------------------------------------- CSV
 
-const csvCell = (v: string | number): string => {
+/** Undefined metrics (no tests, a single module) are empty cells, not a made-up number. */
+const csvCell = (v: string | number | null): string => {
+  if (v === null) return '';
   const s = typeof v === 'number' ? String(round(v)) : v;
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
@@ -39,8 +42,16 @@ export function diagnosticsOf(snap: Snapshot): Diagnostics {
 }
 
 export function gateJson(result: GateResult, diagnostics: { base: Diagnostics; head: Diagnostics }): string {
+  const notChecked = result.notChecked.flatMap((n) => n.metrics.map((metric) => ({ metric, reason: n.reason })));
   return JSON.stringify(
-    { base: roundMetrics(result.base), head: roundMetrics(result.head), findings: result.findings, passed: result.passed, diagnostics },
+    {
+      base: roundMetrics(result.base),
+      head: roundMetrics(result.head),
+      findings: result.findings,
+      passed: result.passed,
+      not_checked: notChecked,
+      diagnostics,
+    },
     null,
     2,
   ) + '\n';
@@ -64,7 +75,7 @@ const METRIC_ORDER: (keyof SnapshotMetrics)[] = [
 
 function roundMetrics(m: SnapshotMetrics): SnapshotMetrics {
   const out = { ...m };
-  for (const k of METRIC_ORDER) out[k] = round(m[k]);
+  for (const k of METRIC_ORDER) (out as Record<string, number | null>)[k] = roundOrNull(m[k]);
   return out;
 }
 
@@ -75,7 +86,9 @@ function signedDelta(delta: number): string {
 
 export function metricTable(base: SnapshotMetrics, head: SnapshotMetrics): string {
   const rows = METRIC_ORDER.map((m) => {
-    return [m, String(round(base[m])), String(round(head[m])), signedDelta(round(head[m] - base[m]))];
+    const [b, h] = [base[m], head[m]];
+    const delta = b === null || h === null ? '' : signedDelta(round(h - b));
+    return [m, b === null ? 'n/a' : String(round(b)), h === null ? 'n/a' : String(round(h)), delta];
   });
   const widths = [0, 1, 2, 3].map((i) => Math.max(...[['metric', 'base', 'head', 'Δ'], ...rows].map((r) => r[i]!.length)));
   return [['metric', 'base', 'head', 'Δ'], ...rows]
@@ -97,8 +110,13 @@ export function describeFinding(f: GateFinding): string[] {
       return [`new module dependency ${f.from} → ${f.to}`, ...f.via.map((e) => `  ${edgeText(e)}`)];
     case 'new_duplicate_block':
       return [`new duplicated block at ${f.locations.join(', ')}`];
+    case 'no_tests':
+      return [f.reason === 'all_removed' ? `all tests removed: ${f.base} → 0 counted tests` : 'no tests: --require-tests needs at least one counted test'];
   }
 }
+
+const notCheckedLines = (result: GateResult): string[] =>
+  result.notChecked.map((n) => `not checked: ${n.metrics.join(', ')} — ${n.reason}`);
 
 export function gateText(result: GateResult): string {
   const out = [metricTable(result.base, result.head), ''];
@@ -106,6 +124,7 @@ export function gateText(result: GateResult): string {
     const [first, ...rest] = describeFinding(f);
     out.push(`${f.severity.toUpperCase().padEnd(4)} ${first}`, ...rest);
   }
+  out.push(...notCheckedLines(result).map((l) => `NOTE ${l}`));
   out.push('', result.passed ? 'gate: passed' : `gate: FAILED (${result.findings.filter((f) => f.severity === 'fail').length} failing checks)`);
   return out.join('\n') + '\n';
 }
@@ -116,13 +135,25 @@ const LLM_ADVICE: Record<GateFinding['kind'], string> = {
   forbidden_dependency: 'Remove the import that crosses the forbidden boundary; move the logic to an allowed layer or pass the dependency in from above.',
   new_module_dependency: 'Check that this new cross-module import is intended; prefer depending on the module\'s public entry point, or keep the code inside its own module.',
   new_duplicate_block: 'Extract the duplicated code into one shared function and call it from both places.',
+  no_tests: 'Add or restore tests that call the production code and assert on its results. Tests that reference no production code are not counted.',
 };
 
 export function gateLlm(result: GateResult): string {
   const fails = result.findings.filter((f) => f.severity === 'fail').length;
   const out = [`# codehealth gate: ${result.passed ? 'PASS' : 'FAIL'} (${fails} failing, ${result.findings.length - fails} warnings)`, ''];
+  const notes = notCheckedLines(result);
+  if (notes.length > 0) {
+    out.push(
+      '## Not checked',
+      'Nothing to fix here: there is not enough data for these metrics yet, so they are not protecting this change. Do not add files or tests just to enable them.',
+      ...notes.map((n) => `- ${n}`),
+      '',
+    );
+  }
   if (result.findings.length === 0) return out.concat('No structural regressions against the base revision.').join('\n') + '\n';
-  out.push('Fix the failing checks before committing. Do not game a metric by deleting tests or splitting code arbitrarily: the checks pull against each other.', '');
+  if (fails > 0) {
+    out.push('Fix the failing checks before committing. Do not game a metric by deleting tests or splitting code arbitrarily: the checks pull against each other.', '');
+  }
   for (const f of result.findings) {
     const [first, ...rest] = describeFinding(f);
     out.push(`- [${f.severity}] ${first}`, ...rest.map((r) => `  ${r.trim()}`));
@@ -154,12 +185,14 @@ function panel(rows: HistoryRow[], spec: { key: keyof HistoryRow; title: string 
   const h = 200;
   const pad = { l: 56, r: 12, t: 28, b: 30 };
   const xs = rows.map((r) => r.n_commits);
-  const ys = rows.map((r) => Number(r[key]));
   const [xMin, xMax] = [Math.min(...xs), Math.max(...xs)];
-  const [yMin, yMax] = [Math.min(...ys), Math.max(...ys)];
+  // Undefined samples (no tests, one module) are left out rather than plotted as zero.
+  const pts = rows.flatMap((r) => (r[key] === null ? [] : [{ x: r.n_commits, y: Number(r[key]) }]));
+  const ys = pts.map((p) => p.y);
+  const [yMin, yMax] = ys.length > 0 ? [Math.min(...ys), Math.max(...ys)] : [0, 0];
   const sx = (x: number) => x0 + pad.l + ((x - xMin) / (xMax - xMin || 1)) * (w - pad.l - pad.r);
   const sy = (y: number) => y0 + h - pad.b - ((y - yMin) / (yMax - yMin || 1)) * (h - pad.t - pad.b);
-  const points = rows.map((_, i) => `${sx(xs[i]!).toFixed(1)},${sy(ys[i]!).toFixed(1)}`).join(' ');
+  const points = pts.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' ');
   const bottom = y0 + h - pad.b;
   return [
     `<text x="${x0 + pad.l}" y="${y0 + 18}" class="title">${esc(title)}</text>`,
@@ -169,8 +202,8 @@ function panel(rows: HistoryRow[], spec: { key: keyof HistoryRow; title: string 
     `<text x="${x0 + pad.l - 6}" y="${sy(yMin) + 4}" class="tick" text-anchor="end">${fmt(yMin)}</text>`,
     `<text x="${x0 + pad.l}" y="${bottom + 16}" class="tick">${xMin}</text>`,
     `<text x="${x0 + w - pad.r}" y="${bottom + 16}" class="tick" text-anchor="end">${xMax} commits</text>`,
-    `<polyline points="${points}" class="line"/>`,
-    ...rows.map((_, i) => `<circle cx="${sx(xs[i]!).toFixed(1)}" cy="${sy(ys[i]!).toFixed(1)}" r="2.5" class="dot"/>`),
+    pts.length === 0 ? `<text x="${x0 + w / 2}" y="${y0 + h / 2}" class="tick" text-anchor="middle">n/a</text>` : `<polyline points="${points}" class="line"/>`,
+    ...pts.map((p) => `<circle cx="${sx(p.x).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="2.5" class="dot"/>`),
   ].join('\n');
 }
 

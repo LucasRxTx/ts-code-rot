@@ -227,12 +227,14 @@ A module is, in order: an entry in the config's `modules` map; else the workspac
 
 | Check | Fails when (head vs base) | Default | Severity |
 |---|---|---|---|
-| Propagation cost | rises by more than the tolerance | 0.01 | fail |
+| Propagation cost | rises by more than the tolerance (needs `minUnits` files) | 0.01 | fail |
 | Units in cycles | rises at all | 0 | fail |
 | New cycle | a runtime cycle contains a unit that wasn't in a cycle at base | n/a | fail |
 | Duplication | rises by more than the tolerance | 0.005 | fail |
-| Modularity Q | falls by more than the tolerance | 0.02 | fail |
-| MDL per test | rises by more than 5% (skipped if either side has no tests) | 5% | fail |
+| Modularity Q | falls by more than the tolerance (needs `minUnits` files and two modules) | 0.02 | fail |
+| MDL per test | rises by more than 5% (needs tests on both sides) | 5% | fail |
+| All tests removed | base had counted tests, head has none | n/a | fail |
+| No tests | head has no counted tests, with `--require-tests` | off | fail |
 | Forbidden dependency | an edge matches a `forbid` rule | n/a | fail |
 | New module dependency | a module → module pair is new | n/a | warn |
 | New duplicate block | a duplicated block is new | up to `--max-dups` | warn |
@@ -244,7 +246,17 @@ There are no absolute thresholds, so it works on a messy legacy codebase from da
   "edges": [{ "from": "src/a.ts", "to": "src/b.ts", "kind": "value", "line": 3 }, …] }
 ```
 
-`--json` is the machine-readable form (it adds `passed` and resolver `diagnostics`). `--llm` is markdown with fix advice for each finding kind.
+**Tests and structure.** Test files (`test/`, `tests/`, `__tests__/`, `spec/`, `e2e/`, `fixtures/`, `*.test.*`, `*.spec.*`) are left out of propagation cost, cycles, modularity and module dependencies, because tests import across modules by design. They still count for duplication, MDL and the test count.
+
+**Not enough data is not a fail.** Some checks can't say anything useful, so the gate skips them and lists them as `not checked` (a `NOTE` line, a `not_checked` list in `--json`, a "Not checked" section in `--llm`) instead of passing silently or failing:
+
+- **Fewer than `minUnits` files (default 10):** propagation cost and modularity are shares of all file pairs, so in a 4-file repo one new import moves propagation cost by about 0.06, six times the tolerance. Below the minimum they're skipped. New cycles, forbidden dependencies and new duplicate blocks are still checked at any size.
+- **Fewer than two modules:** modularity is 0 by definition, so it's reported as `null` / `n/a`.
+- **No tests:** `mdl_per_test` is `null` / `n/a` (an empty CSV cell), not a made-up ratio. No tests on either side is a note; base having tests and head having none is a fail, so deleting every test can't switch the check off. Use `--require-tests` (or `"requireTests": true`) to fail any head without tests, for example in an LLM loop.
+
+The exit code stays 0 / 1 / 2, so `not checked` never breaks CI on its own.
+
+`--json` is the machine-readable form (it adds `passed`, `not_checked` and resolver `diagnostics`). `--llm` is markdown with fix advice for each finding kind.
 
 ### Config: `codehealth.config.json`
 
@@ -255,9 +267,11 @@ The config is read from the working tree, so base and head are judged by the sam
   "modules": { "src/ui/**": "ui", "src/domain/**": "domain", "src/db/**": "db" },
   "forbid": ["ui -> db", "domain -> ui", "domain -> db"],
   "exclude": ["src/legacy/**", "**/*.generated.ts"],
-  "excludeTestsFromStructure": false,
+  "excludeTestsFromStructure": true,
   "tolerances": { "pc": 0.01, "dup": 0.005, "q": 0.02, "mdl": 0.05 },
-  "maxDups": 10
+  "maxDups": 10,
+  "minUnits": 10,
+  "requireTests": false
 }
 ```
 
@@ -302,6 +316,8 @@ Files that don't change between history samples are cached (by blob, and by pars
 - **Semantic mode** passes every unit as a root with `noResolve`. That's faster, and it avoids TypeScript's recursive loader overflowing the stack on very large cycles. If the checker fails anyway, the gate keeps the syntactic edges and warns on stderr.
 - **Extensions:** `--llm`, `--strict-resolution` (exit 2 if more than 2% of relative or aliased imports fail to resolve; the acceptance tests use it), plus `passed` and `diagnostics` in `--json`.
 - **Test counting** also skips `test.describe` and hooks (`test.beforeEach`, …), not only `skip` and `todo`, and only counts cases that reference production code, so `tests` can be lower than your test runner's count.
+- **Tests are left out of the structure metrics by default** (`excludeTestsFromStructure: true`): propagation cost, cycles, modularity, cross-module edges, new module dependencies and `forbid` rules look only at production code. Tests import across modules by design, so counting them made a repo's first test in `test/` a modularity regression. Duplication, MDL and test counts still include tests. Set it to `false` to get the spec's behaviour; propagation cost is then lower, because test files dilute it.
+- **Undefined metrics are `null`** (empty CSV cells) where the spec's schema always has a number: `mdl_per_test` with no tests, `modularity_q` with one module. Small repos and missing tests produce `not checked` notes rather than findings, and removing every test is a new fail.
 - **Open questions from the spec** are left as written: semantic edges are *added* to barrel edges, the window is 60 tokens, and there's no `layers` shorthand yet.
 
 ## Development

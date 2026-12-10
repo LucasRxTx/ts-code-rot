@@ -45,6 +45,10 @@ export interface HealthConfig {
   depth: number;
   tolerances: Tolerances;
   maxDups: number;
+  /** Below this many units, propagation cost and modularity are not gated: one import moves them by ~1/n². */
+  minUnits: number;
+  /** Fail when head has no counted tests (by default that is only a warning). */
+  requireTests: boolean;
 }
 
 interface FileConfig {
@@ -56,6 +60,8 @@ interface FileConfig {
   depth?: number;
   tolerances?: Partial<Tolerances>;
   maxDups?: number;
+  minUnits?: number;
+  requireTests?: boolean;
 }
 
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
@@ -88,16 +94,22 @@ export function loadHealthConfig(repo: string, explicit?: string): HealthConfig 
   return withDefaults(fs.existsSync(file) ? readConfigFile(file) : {});
 }
 
+export const DEFAULT_MIN_UNITS = 10;
+
 function withDefaults(json: FileConfig): HealthConfig {
   return {
     modules: json.modules,
     forbid: json.forbid ?? [],
     exclude: [...DEFAULT_EXCLUDES, ...(json.exclude ?? [])],
-    excludeTestsFromStructure: json.excludeTestsFromStructure ?? false,
+    // Tests are leaves that import across modules by design; counting them makes a repo's first test
+    // (in test/) a modularity regression and every test → src import a "new module dependency".
+    excludeTestsFromStructure: json.excludeTestsFromStructure ?? true,
     prefixes: json.prefixes ?? DEFAULT_PREFIXES,
     depth: json.depth ?? 1,
     tolerances: { ...DEFAULT_TOLERANCES, ...json.tolerances },
     maxDups: json.maxDups ?? 10,
+    minUnits: json.minUnits ?? DEFAULT_MIN_UNITS,
+    requireTests: json.requireTests ?? false,
   };
 }
 

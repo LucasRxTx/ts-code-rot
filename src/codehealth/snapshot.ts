@@ -14,11 +14,13 @@ export interface SnapshotMetrics {
   propagation_cost: number;
   cycles: number;
   units_in_cycles: number;
-  modularity_q: number;
+  /** null when the structure has fewer than two modules: Q is 0 by definition and says nothing. */
+  modularity_q: number | null;
   cross_module_edges: number;
   mdl_bytes: number;
   tests: number;
-  mdl_per_test: number;
+  /** null when there are no counted tests. */
+  mdl_per_test: number | null;
   duplication: number;
 }
 
@@ -31,6 +33,8 @@ export interface Snapshot {
   cycles: string[][];
   moduleOf: (file: string) => string;
   modules: ModuleEdgeIndex;
+  /** Units the structure metrics (propagation cost, modularity) were computed over. */
+  structureUnits: number;
   duplicates: DuplicateIndex;
   parseErrors: Map<string, number>;
   /** Test cases that reference no production code, so they are not counted in `tests`. */
@@ -106,18 +110,19 @@ export function analyseFiles(ctx: SnapshotContext, rev: string, files: Map<strin
       propagation_cost: propagationCost(structUnits, structEdges),
       cycles: cycles.length,
       units_in_cycles: cycles.reduce((n, c) => n + c.length, 0),
-      modularity_q: modularity(structUnits, structEdges, moduleOf),
+      modularity_q: new Set(structUnits.map(moduleOf)).size < 2 ? null : modularity(structUnits, structEdges, moduleOf),
       cross_module_edges: crossModuleEdges(structEdges, moduleOf),
       mdl_bytes: red.mdlBytes,
       tests,
-      mdl_per_test: red.mdlBytes / Math.max(tests, 1),
+      mdl_per_test: tests === 0 ? null : red.mdlBytes / tests,
       duplication: red.duplication,
     },
     units,
     edges,
     cycles,
     moduleOf,
-    modules: moduleEdges(edges, moduleOf),
+    modules: moduleEdges(structEdges, moduleOf),
+    structureUnits: structUnits.length,
     duplicates: red.duplicates,
     parseErrors: frontend.parseErrors(),
     ignoredTests: units.flatMap((u) => frontend.ignoredTests(u).map((line) => ({ file: u, line }))),

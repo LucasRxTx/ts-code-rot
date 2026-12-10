@@ -17,7 +17,8 @@ Usage
   ts-codehealth gate <repo> --base <rev> [--head WORKTREE|<rev>] [--json | --llm]
                             [--no-semantic] [--tol-pc 0.01] [--tol-dup 0.005]
                             [--tol-q 0.02] [--tol-mdl 0.05] [--max-dups 10]
-                            [--exclude ...] [--depth 1] [--config path] [--strict-resolution]
+                            [--min-units 10] [--require-tests] [--strict-resolution]
+                            [--exclude ...] [--depth 1] [--config path]
 
 Exit codes: 0 = pass (warnings allowed), 1 = at least one failing check, 2 = tool error.
 `;
@@ -43,6 +44,8 @@ const OPTIONS = {
   'tol-q': { type: 'string' },
   'tol-mdl': { type: 'string' },
   'max-dups': { type: 'string' },
+  'min-units': { type: 'string' },
+  'require-tests': { type: 'boolean' },
   'strict-resolution': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } as const;
@@ -66,6 +69,8 @@ function buildConfig(repo: string, o: Values): HealthConfig {
   t.q = numberOpt(o['tol-q'], 'tol-q') ?? t.q;
   t.mdl = numberOpt(o['tol-mdl'], 'tol-mdl') ?? t.mdl;
   config.maxDups = numberOpt(o['max-dups'], 'max-dups') ?? config.maxDups;
+  config.minUnits = numberOpt(o['min-units'], 'min-units') ?? config.minUnits;
+  if (o['require-tests']) config.requireTests = true;
   return config;
 }
 
