@@ -1,0 +1,59 @@
+{
+  "name": "ts-code-rot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Code-rot and structural-health gates for TypeScript: per-file rot rules (code-rot) and a git-history ratchet on coupling, cycles and duplication (ts-codehealth). For pre-commit hooks, LLM agent loops and CI.",
+  "type": "module",
+  "bin": {
+    "code-rot": "./dist/cli.js",
+    "ts-codehealth": "./dist/codehealth/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./codehealth": {
+      "types": "./dist/codehealth/index.d.ts",
+      "import": "./dist/codehealth/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js dist/codehealth/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test 'test/**/*.test.ts'",
+    "check": "npm run typecheck && npm test",
+    "rot": "node src/cli.ts src",
+    "prepublishOnly": "echo 'ts-code-rot is local-only for now; not publishing.' && exit 1",
+    "pack:local": "npm run build && npm pack"
+  },
+  "keywords": [
+    "ci",
+    "code-quality",
+    "code-rot",
+    "dependency-graph",
+    "llm",
+    "modularity",
+    "pre-commit",
+    "ratchet",
+    "static-analysis",
+    "typescript"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "typescript": "~6.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11"
+  }
+}

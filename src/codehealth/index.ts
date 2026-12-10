@@ -1,0 +1,11 @@
+export { loadHealthConfig, excluder, DEFAULT_EXCLUDES, DEFAULT_TOLERANCES, type HealthConfig, type Tolerances } from './config.ts';
+export { Ts6Frontend } from './frontend/ts6/index.ts';
+export type { Edge, EdgeKind, Frontend, Token } from './frontend/types.ts';
+export { gate, type GateFinding, type GateResult } from './gate.ts';
+export { WORKTREE, ToolError, repoRoot, resolveCommit } from './git.ts';
+export { history, HISTORY_COLUMNS, type HistoryRow } from './history.ts';
+export { changeEntropy, modulesPerCommit } from './metrics/change.ts';
+export { findDuplicates, duplicationShare, mdlBytes } from './metrics/redundancy.ts';
+export { propagationCost, stronglyConnected, cyclesOf, modularity, crossModuleEdges } from './metrics/structure.ts';
+export { gateJson, gateLlm, gateText, historySvg, toCsv } from './report.ts';
+export { takeSnapshot, type Snapshot, type SnapshotMetrics } from './snapshot.ts';
