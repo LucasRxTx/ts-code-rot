@@ -54,9 +54,13 @@ function expectSubject(call: ts.CallExpression): ts.Expression | undefined {
 
 const TRUTHINESS = new Set(['ok', 'truthy', 'true', 'assert']);
 
-/** `expect(subject).matcher(a)`: constant subject, or subject compared with itself. */
-function matcherTautology(subject: ts.Expression, method: string | undefined, a: ts.Expression | undefined, sf: ts.SourceFile): string | undefined {
-  if (isConstant(subject)) return 'expect() is given a constant';
+/**
+ * `expect(subject).matcher(...args)`: a constant subject checked against constants (`expect(true).toBe(true)`,
+ * `expect(1).toBeTruthy()`), or a subject compared with itself. `expect([..]).toContain(x)` is a real check.
+ */
+function matcherTautology(call: ts.CallExpression, subject: ts.Expression, method: string | undefined, sf: ts.SourceFile): string | undefined {
+  const a = call.arguments[0];
+  if (isConstant(subject) && call.arguments.every((x) => isConstant(x))) return 'expect() is given a constant';
   const compares = a !== undefined && method !== undefined && COMPARISONS.test(method);
   return compares && sameText(subject, a, sf) ? 'compares a value with itself' : undefined;
 }
@@ -77,10 +81,14 @@ function assertTautology(method: string | undefined, a: ts.Expression | undefine
 
 /** Why an assertion call can never fail, or undefined if it can. */
 export function tautology(call: ts.CallExpression, sf: ts.SourceFile): string | undefined {
-  const method = ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : undefined;
-  const [a, b] = call.arguments;
   const subject = expectSubject(call);
-  return subject ? matcherTautology(subject, method, a, sf) : assertTautology(method, a, b, sf);
+  const method = ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : undefined;
+  if (subject) return matcherTautology(call, subject, method, sf);
+  // A bare call is only judged when it is `assert(x)`: custom helpers (`load({...})`) take arbitrary arguments.
+  const bare = method === undefined;
+  if (bare && !(ts.isIdentifier(call.expression) && call.expression.text === 'assert')) return undefined;
+  const [a, b] = call.arguments;
+  return assertTautology(method, a, b, sf);
 }
 
 /** Functions (by name) in the file whose bodies assert, found to a fixpoint so helpers calling helpers count. */

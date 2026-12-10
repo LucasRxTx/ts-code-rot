@@ -9,8 +9,27 @@ export interface RawImport {
 
 const lineOf = (sf: ts.SourceFile, node: ts.Node): number => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
 
-function stringArg(node: ts.Expression | undefined): string | undefined {
-  return node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : undefined;
+const stripQuery = (s: string): string => s.replace(/[?#].*$/s, '');
+
+/** The literal text at the start of `'a' + x` or `` `a${x}` ``, if the expression has one. */
+function literalPrefix(node: ts.Expression): string | undefined {
+  if (ts.isTemplateExpression(node)) return node.head.text;
+  if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.PlusToken) return undefined;
+  const left = node.left;
+  if (ts.isStringLiteral(left) || ts.isNoSubstitutionTemplateLiteral(left)) return left.text;
+  return literalPrefix(left);
+}
+
+/**
+ * The module an import/require argument names. Literals are taken as-is (minus `?query`/`#hash`). A computed
+ * argument counts only when its literal prefix already ends the path with a query, as in the cache-busting
+ * `import('./mod.ts?v=' + n)`; `'./locales/' + lang` names no single module.
+ */
+export function stringArg(node: ts.Expression | undefined): string | undefined {
+  if (!node) return undefined;
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return stripQuery(node.text);
+  const prefix = literalPrefix(node);
+  return prefix !== undefined && /[?#]/.test(prefix) ? stripQuery(prefix) : undefined;
 }
 
 function importKind(node: ts.ImportDeclaration): EdgeKind {

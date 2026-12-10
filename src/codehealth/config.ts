@@ -116,3 +116,4 @@ export function excluder(globs: string[]): (file: string) => boolean {
 }
 
 export { isTestPath as isTestFile } from '../shared/test-calls.ts';
+export { isGenerated } from '../shared/generated.ts';

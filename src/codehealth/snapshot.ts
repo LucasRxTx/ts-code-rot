@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { excluder, isTestFile, type HealthConfig } from './config.ts';
+import { excluder, isGenerated, isTestFile, type HealthConfig } from './config.ts';
 import { Ts6Frontend } from './frontend/ts6/index.ts';
 import { RUNTIME_KINDS, type Edge, type Frontend, type Token } from './frontend/types.ts';
 import { listTree, listWorktree, readBlobs, readWorktreeFile, WORKTREE, type TreeEntry } from './git.ts';
@@ -80,7 +80,9 @@ export function loadFiles(ctx: SnapshotContext, rev: string): Map<string, string
 export function analyseFiles(ctx: SnapshotContext, rev: string, files: Map<string, string>): Snapshot {
   const { config } = ctx;
   const frontend = ctx.frontend ?? new Ts6Frontend(ctx.repo);
-  frontend.load(files, { semantic: ctx.semantic, isExcluded: excluder(config.exclude), isTestFile });
+  const excluded = excluder(config.exclude);
+  const isExcluded = (p: string): boolean => excluded(p) || isGenerated(files.get(p) ?? '');
+  frontend.load(files, { semantic: ctx.semantic, isExcluded, isTestFile });
 
   const units = frontend.units();
   const edges = frontend.edges();

@@ -167,6 +167,18 @@ describe('cli', () => {
     assert.equal(runCli(rotten, '--fail-on', 'none').status, 0);
   });
 
+  it('refuses paths outside the root and warns when nothing is analysed', () => {
+    const rotten = tempProject({ 'a.ts': ROTTEN });
+    const elsewhere = tempProject({ 'b.txt': 'not code' });
+    const outside = runCli(elsewhere, rotten);
+    assert.equal(outside.status, 2);
+    assert.match(outside.stderr, /outside the project root.*--root/);
+    assert.equal(runCli(elsewhere, '--root', rotten).status, 1);
+    const empty = runCli(elsewhere);
+    assert.equal(empty.status, 0);
+    assert.match(empty.stderr, /no files matched/);
+  });
+
   it('baseline command makes the next run pass', () => {
     const root = tempProject({ 'a.ts': ROTTEN });
     assert.equal(runCli(root, 'baseline').status, 0);

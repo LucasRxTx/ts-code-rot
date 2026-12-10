@@ -20,6 +20,9 @@ export function discoverFiles(config: ResolvedConfig, paths: string[] = []): str
   for (const r of roots) {
     const stat = fs.statSync(r, { throwIfNoEntry: false });
     if (!stat) throw new Error(`Path not found: ${path.relative(config.root, r) || r}`);
+    if (path.relative(config.root, r).startsWith('..')) {
+      throw new Error(`Path is outside the project root (${config.root}): ${r}. Pass --root <dir> to analyse another project.`);
+    }
     if (stat.isFile()) {
       // Explicitly named files are analysed even if they don't match `include`, but excludes still apply.
       const rel = toPosix(path.relative(config.root, r));

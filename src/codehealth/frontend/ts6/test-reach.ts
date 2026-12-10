@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { testCases } from '../../../shared/test-calls.ts';
+import { stringArg } from './syntax.ts';
 
 // Which test cases actually exercise production code? A test counts only if its body references a name
 // that leads to production: an import from a unit that reaches production, a local variable/function
@@ -19,17 +20,13 @@ function boundNames(name: ts.BindingName): string[] {
   return name.elements.flatMap((el) => (ts.isOmittedExpression(el) ? [] : boundNames(el.name)));
 }
 
-function stringArg(call: ts.CallExpression): string | undefined {
-  const arg = call.arguments[0];
-  return arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) ? arg.text : undefined;
-}
 
 /** `import('x')` or `require('x')` → 'x'. */
 function loadedSpecifier(node: ts.Node): string | undefined {
   if (!ts.isCallExpression(node)) return undefined;
   const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
   const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
-  return isImport || isRequire ? stringArg(node) : undefined;
+  return isImport || isRequire ? stringArg(node.arguments[0]) : undefined;
 }
 
 function clauseBindings(decl: ts.ImportDeclaration, specifier: string): ImportBinding[] {

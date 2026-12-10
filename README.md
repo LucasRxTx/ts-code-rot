@@ -83,7 +83,10 @@ code-rot install-hook           Install .git/hooks/pre-commit running --staged
     --baseline <file> / --no-baseline
     --max-findings <n>   Limit printed findings (llm default 40)
 -o, --output <file>
+    --root <dir>         Project root (default: cwd); paths must be inside it
 ```
+
+To analyse another project, pass `--root` (`code-rot --root ../other-repo`). A path outside the root is an error, and a whole-project run that matches no files prints a warning, so a misconfigured CI job can't pass silently.
 
 In `--staged` and `--changed` modes, only the changed files are reported. Duplicate detection still compares them against the whole project, so code copied from an existing file is caught.
 
@@ -257,6 +260,8 @@ The config is read from the working tree, so base and head are judged by the sam
   "maxDups": 10
 }
 ```
+
+Files whose header carries a generated-code marker (`// Code generated … DO NOT EDIT.` or `@generated`) are skipped by both tools, wherever they live; they still take part in import resolution.
 
 The config's `exclude` and `--exclude` add to the defaults (`node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.turbo`, `.vercel`, `*.d.ts`, `__generated__`, `*.generated.*`, `vendor`, `*.min.js`). Each glob matches at any depth.
 

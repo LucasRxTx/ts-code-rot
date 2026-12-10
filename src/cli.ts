@@ -187,6 +187,10 @@ function check(cli: Cli): void {
   const text = format(report, fmt, { color, maxFindings: intOption(o['max-findings'], 'max-findings') });
   if (o.output) fs.writeFileSync(path.resolve(root, o.output), text);
   else process.stdout.write(text);
+  // Only the whole-project scan is suspicious when empty: --staged / --changed legitimately find nothing.
+  if (report.filesAnalyzed === 0 && !o.staged && !o.changed) {
+    process.stderr.write(`code-rot: warning: no files matched under ${root}; check --root, include and exclude\n`);
+  }
   process.exitCode = report.passed ? 0 : 1;
 }
 

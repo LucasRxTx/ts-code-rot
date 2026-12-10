@@ -8,6 +8,7 @@ import { fileRules, projectRules, ruleMetaById, type ProjectFile } from './rules
 import { countLoc } from './rules/misc.ts';
 import { collectComments } from './rules/util.ts';
 import { computeHealth, severityPoints } from './score.ts';
+import { isGenerated } from './shared/generated.ts';
 import { SEVERITY_RANK, type FileContext, type Finding, type RawFinding, type Report, type ResolvedConfig, type Severity } from './types.ts';
 
 export interface AnalyzeInput {
@@ -127,7 +128,9 @@ export function analyze(input: AnalyzeInput): Report {
   const { config } = input;
   const targetSet = new Set(input.targets);
   const allPaths = [...new Set([...input.targets, ...(input.corpus ?? [])])].sort();
-  const files: ProjectFile[] = allPaths.map((p) => ({ ...parseFile(p, config.root), isTarget: targetSet.has(p) }));
+  const files: ProjectFile[] = allPaths
+    .map((p) => ({ ...parseFile(p, config.root), isTarget: targetSet.has(p) }))
+    .filter((f) => !isGenerated(f.text));
   const raw = new Map<ProjectFile, RawFinding[]>(files.filter((f) => f.isTarget).map((f) => [f, []]));
 
   for (const [pf, bucket] of raw) runFileRules(config, pf, bucket);
