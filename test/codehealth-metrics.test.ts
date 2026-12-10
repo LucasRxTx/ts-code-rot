@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import ts from 'typescript';
-import { countTests, tokenize } from '../src/codehealth/frontend/ts6/syntax.ts';
+import { tokenize } from '../src/codehealth/frontend/ts6/syntax.ts';
+import { testCases } from '../src/shared/test-calls.ts';
 import { moduleResolver } from '../src/codehealth/graph.ts';
 import { sampleIndices } from '../src/codehealth/history.ts';
 import { changeEntropy, modulesPerCommit } from '../src/codehealth/metrics/change.ts';
@@ -107,7 +108,7 @@ describe('x', () => {
 Deno.test('g', () => {});
 const re = /x/; re.test('y');
 `;
-    assert.equal(countTests(sf(code, 'a.ts')), 7);
+    assert.equal(testCases(sf(code, 'a.ts')).length, 7);
   });
 });
 

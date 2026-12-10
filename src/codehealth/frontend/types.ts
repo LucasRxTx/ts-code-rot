@@ -36,6 +36,8 @@ export interface LoadOptions {
   semantic: boolean;
   /** Repo-relative path → excluded? Excluded files are never units but still take part in resolution. */
   isExcluded: (path: string) => boolean;
+  /** Repo-relative path → test/support code rather than production code? */
+  isTestFile: (path: string) => boolean;
 }
 
 /** Everything that touches the TypeScript compiler lives behind this interface (see ts6.ts). */
@@ -45,7 +47,10 @@ export interface Frontend {
   units(): string[];
   edges(): Edge[];
   tokens(unit: string): Token[];
+  /** Test cases that reference production code (directly, via a helper that reaches it, or via local derivations). */
   testCount(unit: string): number;
+  /** Lines of test cases in `unit` that reference no production code and are therefore not counted. */
+  ignoredTests(unit: string): number[];
   /** Workspace packages found in the snapshot (empty when not a monorepo). */
   packages(): WorkspacePackage[];
   parseErrors(): Map<string, number>;

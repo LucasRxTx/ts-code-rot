@@ -84,6 +84,16 @@ function checkResolution(snap: Snapshot, label: string, strict: boolean): void {
   }
 }
 
+/** Tell the agent when new test cases were not counted because they touch no production code. */
+function noteIgnoredTests(base: Snapshot, head: Snapshot): void {
+  const added = head.ignoredTests.length - base.ignoredTests.length;
+  if (added <= 0) return;
+  const sample = head.ignoredTests.slice(0, 5).map((t) => `${t.file}:${t.line}`).join(', ');
+  process.stderr.write(
+    `head: ${head.ignoredTests.length} test cases (${added} more than base) reference no production code and are not counted: ${sample}\n`,
+  );
+}
+
 function runGate(repo: string, o: Values): number {
   if (!o.base) throw new ToolError('gate needs --base <rev>');
   const config = buildConfig(repo, o);
@@ -95,6 +105,7 @@ function runGate(repo: string, o: Values): number {
   const head = takeSnapshot(ctx, headSha);
   checkResolution(base, `base ${o.base}`, o['strict-resolution'] === true);
   checkResolution(head, `head ${headRev}`, o['strict-resolution'] === true);
+  noteIgnoredTests(base, head);
   const result = gate(base, head, config);
   if (o.json) process.stdout.write(gateJson(result, { base: diagnosticsOf(base), head: diagnosticsOf(head) }));
   else if (o.llm) process.stdout.write(gateLlm(result));

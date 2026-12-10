@@ -23,6 +23,9 @@ export interface Diagnostics {
   parse_errors: number;
   unresolved_share: number;
   unresolved: { from: string; specifier: string; line: number }[];
+  /** Test cases that reference no production code (not counted in `tests`). */
+  tests_ignored: number;
+  ignored_tests: { file: string; line: number }[];
 }
 
 export function diagnosticsOf(snap: Snapshot): Diagnostics {
@@ -30,6 +33,8 @@ export function diagnosticsOf(snap: Snapshot): Diagnostics {
     parse_errors: [...snap.parseErrors.values()].reduce((a, b) => a + b, 0),
     unresolved_share: round(snap.resolution.share),
     unresolved: snap.resolution.failures.slice(0, 20),
+    tests_ignored: snap.ignoredTests.length,
+    ignored_tests: snap.ignoredTests.slice(0, 20),
   };
 }
 

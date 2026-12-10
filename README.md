@@ -20,6 +20,7 @@ They complement each other: `code-rot` catches local mess, `ts-codehealth` catch
 | `placeholder-code` | error | LLM elisions such as `// ... rest of the code`, `// implementation goes here`, "In a real application…", and `throw new Error("Not implemented")` stubs |
 | `empty-catch` | error | `catch {}`, `.catch(() => {})`, and other code that silently swallows errors |
 | `debugger-statement` | error | leftover `debugger` |
+| `hollow-test` | error | test cases that can't fail: assertions on constants (`assert.equal(1, 1)`, `expect(true).toBe(true)`) or on a value against itself; tests with no assertion at all are a warning. Custom assertion helpers are found by name (`assert*`, `expect*`, `verify*`, `check*`…) or by calling an assertion, or list them in `assertionFunctions` |
 | `ts-suppression` | warning | `@ts-ignore`, `@ts-nocheck`, and `@ts-expect-error` or `eslint-disable` without a written reason |
 | `unsafe-cast` | warning | `as any`, `as unknown as T` |
 | `no-explicit-any` | warning | `any` annotations |
@@ -211,9 +212,11 @@ It reads every revision straight from git (`ls-tree` plus one `cat-file --batch`
 | `cycles`, `units_in_cycles` | runtime-only dependency cycles (`import type` and `import()` don't count) | lower |
 | `modularity_q` | Newman Q of the module partition | higher |
 | `cross_module_edges` | distinct module → module pairs | lower |
-| `mdl_bytes`, `tests`, `mdl_per_test` | brotli size of the normalised token stream, test cases counted from the AST, and their ratio | lower |
+| `mdl_bytes`, `tests`, `mdl_per_test` | brotli size of the normalised token stream, test cases that reach production code (see below), and their ratio | lower |
 | `duplication` | share of tokens covered by a 60-token window that appears elsewhere | lower |
 | `change_entropy`, `modules_per_commit` | (history only) how scattered the work between two samples was | lower |
+
+**How tests are counted.** A test case is an `it(…)` / `test(…)` call or chain (`it.each(t)(…)` counts once) or `Deno.test(…)`, minus `skip`, `todo`, `describe` and hooks. It is found by name, so it works for Jest, Vitest, Mocha, node:test, Bun, Playwright and similar without configuration. A case is only *counted* if its body references production code: a value imported (directly or renamed) from a non-test file, or from a test helper that itself imports production code; a local variable or function derived from one; or an `import()` / `require()` of such a file. Type-only imports and test fixtures don't count. This stops an agent lowering `mdl_per_test` by padding with tests like `assert.equal(1, 1)`. Uncounted cases are listed in `--json` diagnostics (`ignored_tests`), and the gate notes on stderr when head has more of them than base. Paths under `test/`, `tests/`, `__tests__/`, `__mocks__/`, `spec/`, `e2e/`, `fixtures/`, and `*.test.*` / `*.spec.*` files are test code.
 
 A module is, in order: an entry in the config's `modules` map; else the workspace package name in a monorepo; else the first folder after `src/`, `app/`, `lib/` or `packages/*/src/` (`--depth` folders deep).
 
@@ -293,7 +296,7 @@ Files that don't change between history samples are cached (by blob, and by pars
 - **Workspace packages whose `main` points at build output** (`dist/…`, which isn't in git) fall back to `<pkg>/src/<subpath>`.
 - **Semantic mode** passes every unit as a root with `noResolve`. That's faster, and it avoids TypeScript's recursive loader overflowing the stack on very large cycles. If the checker fails anyway, the gate keeps the syntactic edges and warns on stderr.
 - **Extensions:** `--llm`, `--strict-resolution` (exit 2 if more than 2% of relative or aliased imports fail to resolve; the acceptance tests use it), plus `passed` and `diagnostics` in `--json`.
-- **Test counting** also skips `test.describe` and hooks (`test.beforeEach`, …), not only `skip` and `todo`.
+- **Test counting** also skips `test.describe` and hooks (`test.beforeEach`, …), not only `skip` and `todo`, and only counts cases that reference production code, so `tests` can be lower than your test runner's count.
 - **Open questions from the spec** are left as written: semantic edges are *added* to barrel edges, the window is 60 tokens, and there's no `layers` shorthand yet.
 
 ## Development

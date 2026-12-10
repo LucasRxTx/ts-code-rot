@@ -3,6 +3,7 @@ import { commentedOutCode, placeholderCode, todoComment } from './comments.ts';
 import { duplicateCode, type ProjectRule } from './duplication.ts';
 import { complexity, functionLength, maxNestingRule, maxParams } from './functions.ts';
 import { consoleStatement, debuggerStatement, emptyCatch, fileLength, nestedTernary, unreachableCode } from './misc.ts';
+import { hollowTest } from './tests.ts';
 import { noExplicitAny, nonNullAssertion, tsSuppression, unsafeCast } from './type-safety.ts';
 import { unusedCode } from './unused.ts';
 
@@ -10,6 +11,7 @@ export const fileRules: Rule[] = [
   placeholderCode,
   emptyCatch,
   debuggerStatement,
+  hollowTest,
   tsSuppression,
   unsafeCast,
   noExplicitAny,

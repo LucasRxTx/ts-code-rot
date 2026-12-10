@@ -5,7 +5,8 @@ import { findWorkspacePackages, loadConfigs, optionsResolver } from './configs.t
 import { Resolver } from './resolver.ts';
 import { semanticEdges, type SemanticInput } from './semantic.ts';
 import { SnapshotFs } from './snapshot-fs.ts';
-import { countTests, extractImports, tokenize, type RawImport } from './syntax.ts';
+import { extractImports, tokenize, type RawImport } from './syntax.ts';
+import { importBindings, specifierRef, testReach, topLevelNames, type TestReach } from './test-reach.ts';
 
 declare module 'typescript' {
   interface SourceFile {
@@ -36,7 +37,6 @@ function scriptKind(file: string): ts.ScriptKind {
 interface Derived {
   imports: RawImport[];
   tokens?: Token[];
-  tests?: number;
 }
 
 interface State {
@@ -46,6 +46,34 @@ interface State {
   packages: WorkspacePackage[];
   parseErrors: Map<string, number>;
   resolution: ResolutionStats;
+  /** unit → specifier → resolved unit (undefined when external/unresolved). */
+  resolved: Map<string, Map<string, string | undefined>>;
+  isTestFile: (path: string) => boolean;
+  /** Units that are production code or import (at runtime) something that reaches it. Computed lazily. */
+  reachesProduction?: Set<string>;
+  testReach: Map<string, TestReach>;
+}
+
+/** Units that are production code, or that import (value/require/reexport/dynamic) a unit that reaches production. */
+function reachingProduction(units: string[], edges: Edge[], isTestFile: (p: string) => boolean): Set<string> {
+  const importers = new Map<string, string[]>();
+  for (const e of edges) {
+    if (e.kind === 'type') continue;
+    const list = importers.get(e.to);
+    if (list) list.push(e.from);
+    else importers.set(e.to, [e.from]);
+  }
+  const reached = new Set(units.filter((u) => !isTestFile(u)));
+  const queue = [...reached];
+  while (queue.length > 0) {
+    for (const from of importers.get(queue.pop()!) ?? []) {
+      if (!reached.has(from)) {
+        reached.add(from);
+        queue.push(from);
+      }
+    }
+  }
+  return reached;
 }
 
 function dedupe(edges: Edge[]): Edge[] {
@@ -108,16 +136,22 @@ export class Ts6Frontend implements Frontend {
     const resolver = new Resolver(fsys, packages);
     const raw: Edge[] = [];
     const parseErrors = new Map<string, number>();
+    const resolved = new Map<string, Map<string, string | undefined>>();
     for (const [unit, sf] of sourceFiles) {
       const errors = sf.parseDiagnostics?.length ?? 0;
       if (errors > 0) parseErrors.set(unit, errors);
+      const bySpecifier = new Map<string, string | undefined>();
+      resolved.set(unit, bySpecifier);
       for (const imp of this.derive(sf).imports) {
-        const to = resolver.resolve(imp.specifier, unit, imp.line, optionsFor(unit));
-        if (to !== undefined && unitSet.has(to)) raw.push({ from: unit, to, kind: imp.kind, line: imp.line });
+        const hit = resolver.resolve(imp.specifier, unit, imp.line, optionsFor(unit));
+        const to = hit !== undefined && unitSet.has(hit) ? hit : undefined;
+        bySpecifier.set(imp.specifier, to);
+        if (to !== undefined) raw.push({ from: unit, to, kind: imp.kind, line: imp.line });
       }
     }
     if (opts.semantic) raw.push(...this.trySemantic({ fsys, resolver, sourceFiles, optionsFor, parse: this.parse }, units));
-    this.state = { units, sourceFiles, edges: dedupe(raw), packages, parseErrors, resolution: resolver.stats };
+    const edges = dedupe(raw);
+    this.state = { units, sourceFiles, edges, packages, parseErrors, resolution: resolver.stats, resolved, isTestFile: opts.isTestFile, testReach: new Map() };
   }
 
   /** Semantic refinement is an improvement, not a requirement: if the checker fails, keep the syntactic graph. */
@@ -155,10 +189,40 @@ export class Ts6Frontend implements Frontend {
     return d.tokens;
   }
 
+  /** Names in `unit` that lead to production code: imports from units that reach it, and (in production files) its own declarations. */
+  private productionSeeds(unit: string, sf: ts.SourceFile): Set<string> {
+    const st = this.loaded;
+    st.reachesProduction ??= reachingProduction(st.units, st.edges, st.isTestFile);
+    const reach = st.reachesProduction;
+    const bySpecifier = st.resolved.get(unit) ?? new Map<string, string | undefined>();
+    const leadsToProduction = (spec: string): boolean => {
+      const to = bySpecifier.get(spec);
+      return to !== undefined && reach.has(to);
+    };
+    const seeds = new Set<string>(st.isTestFile(unit) ? [] : topLevelNames(sf));
+    for (const b of importBindings(sf)) if (leadsToProduction(b.specifier)) seeds.add(b.name);
+    for (const spec of bySpecifier.keys()) if (leadsToProduction(spec)) seeds.add(specifierRef(spec));
+    return seeds;
+  }
+
+  private reach(unit: string): TestReach {
+    const st = this.loaded;
+    let r = st.testReach.get(unit);
+    if (!r) {
+      const sf = this.sourceFile(unit);
+      r = testReach(sf, this.productionSeeds(unit, sf));
+      st.testReach.set(unit, r);
+    }
+    return r;
+  }
+
+  /** Test cases in `unit` that reference production code (padding that touches nothing is not counted). */
   testCount(unit: string): number {
-    const d = this.derive(this.sourceFile(unit));
-    d.tests ??= countTests(this.sourceFile(unit));
-    return d.tests;
+    return this.reach(unit).counted;
+  }
+
+  ignoredTests(unit: string): number[] {
+    return this.reach(unit).ignored;
   }
 
   packages(): WorkspacePackage[] {

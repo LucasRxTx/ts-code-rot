@@ -33,6 +33,8 @@ export interface Snapshot {
   modules: ModuleEdgeIndex;
   duplicates: DuplicateIndex;
   parseErrors: Map<string, number>;
+  /** Test cases that reference no production code, so they are not counted in `tests`. */
+  ignoredTests: { file: string; line: number }[];
   resolution: { attempted: number; failed: number; share: number; failures: { from: string; specifier: string; line: number }[] };
 }
 
@@ -78,7 +80,7 @@ export function loadFiles(ctx: SnapshotContext, rev: string): Map<string, string
 export function analyseFiles(ctx: SnapshotContext, rev: string, files: Map<string, string>): Snapshot {
   const { config } = ctx;
   const frontend = ctx.frontend ?? new Ts6Frontend(ctx.repo);
-  frontend.load(files, { semantic: ctx.semantic, isExcluded: excluder(config.exclude) });
+  frontend.load(files, { semantic: ctx.semantic, isExcluded: excluder(config.exclude), isTestFile });
 
   const units = frontend.units();
   const edges = frontend.edges();
@@ -116,6 +118,7 @@ export function analyseFiles(ctx: SnapshotContext, rev: string, files: Map<strin
     modules: moduleEdges(edges, moduleOf),
     duplicates: red.duplicates,
     parseErrors: frontend.parseErrors(),
+    ignoredTests: units.flatMap((u) => frontend.ignoredTests(u).map((line) => ({ file: u, line }))),
     resolution: { ...res, share: res.attempted === 0 ? 0 : res.failed / res.attempted },
   };
 }
